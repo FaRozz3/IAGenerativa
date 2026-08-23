@@ -1,0 +1,105 @@
+CÓMO HACER FUNCIONAL EL FLUJO — Archivo Automático de Correos con Estrella
+================================================================================
+
+Este flujo revisa Gmail cada 30 minutos, busca correos marcados con estrella,
+guarda el contenido de cada uno como archivo de texto en Google Drive,
+registra un renglón por correo en una hoja de cálculo de Google Sheets a modo
+de índice, y por último le quita la estrella al correo en Gmail para que no
+se vuelva a procesar en la siguiente ejecución.
+
+El archivo JSON exportado NO incluye contraseñas ni tokens (por seguridad,
+ningún export de n8n los lleva), así que hay que reconectar algunas cosas
+después de importarlo.
+
+
+PASO 1 — Importar el workflow
+--------------------------------
+En n8n: Overview -> botón "+" o "Import from File" -> selecciona el JSON.
+Se crea el workflow completo con sus 7 nodos, pero varios van a mostrar
+un aviso de "credencial faltante".
+
+
+PASO 2 — Crear las credenciales necesarias
+---------------------------------------------
+Ve a Credentials -> Add credential, y crea estas TRES, una por una
+(todas vía login con Google):
+
+  1. Gmail OAuth2 API
+  2. Google Drive OAuth2 API
+  3. Google Sheets OAuth2 API
+
+Después, abre cada nodo marcado con el aviso de credencial faltante y
+asígnale la credencial correspondiente:
+
+  - Buscar Correos con Estrella      -> Gmail OAuth2 API
+  - Obtener Contenido Completo       -> Gmail OAuth2 API
+  - Subir a Drive                    -> Google Drive OAuth2 API
+  - Actualizar Indice                -> Google Sheets OAuth2 API
+  - Quitar Estrella                  -> Gmail OAuth2 API
+
+
+PASO 3 — Preparar la carpeta de Drive y la hoja de cálculo
+---------------------------------------------------------------
+Este flujo necesita DOS recursos ya creados en la cuenta de Google que se
+vaya a usar (el JSON trae los IDs de los míos, hay que reemplazarlos):
+
+  a) Una carpeta en Google Drive donde se van a guardar los archivos .txt.
+
+  b) Una hoja de cálculo en Google Sheets con una pestaña llamada "Indice"
+     y esta fila de encabezados en A1:F1:
+
+       FechaArchivado | Remitente | Asunto | FechaCorreo | NombreArchivo | LinkDrive
+
+Luego:
+
+  - Abre el nodo "Subir a Drive", campo "Folder" (Carpeta), y selecciona o
+    pega el ID de tu propia carpeta de Drive.
+
+  - Abre el nodo "Actualizar Indice", campo "Document" (Spreadsheet), y
+    selecciona o pega el ID de tu propia hoja de cálculo. El campo "Sheet"
+    debe quedar apuntando a la pestaña "Indice".
+
+
+PASO 4 — Cómo identifica el flujo qué procesar
+---------------------------------------------------
+No hace falta llenar ningún formulario para este flujo: simplemente hay que
+marcar con ESTRELLA cualquier correo en Gmail (el ícono ⭐ junto al mensaje,
+en la bandeja de entrada o al abrirlo). El flujo revisa automáticamente cada
+30 minutos y procesa todos los correos que encuentre con estrella en ese
+momento.
+
+
+PASO 5 — Probar el flujo
+-----------------------------
+1. Activa el workflow (toggle arriba a la derecha).
+2. En Gmail, marca con estrella uno o más correos de prueba.
+3. Espera a que se cumpla el intervalo de 30 minutos, o entra a n8n y
+   ejecuta el workflow manualmente con el botón "Test workflow" /
+   "Execute workflow" (no pide datos de entrada, solo se ejecuta).
+
+Qué debe pasar por cada correo que tenía estrella:
+  - Aparece un archivo .txt nuevo en la carpeta de Google Drive, con el
+    asunto, remitente, fecha y contenido del correo.
+  - Se agrega una fila nueva en la hoja "Indice" de Google Sheets con los
+    datos de ese correo y el link al archivo en Drive.
+  - El correo en Gmail deja de tener la estrella (así queda marcado como
+    ya procesado y no se vuelve a archivar).
+
+
+DÓNDE VER EL RESULTADO
+-------------------------
+1. Google Drive     -> carpeta configurada, un archivo .txt por cada correo
+                        archivado.
+2. Google Sheets     -> hoja "Indice", una fila nueva por cada correo.
+3. Gmail             -> el correo procesado ya no tiene la estrella.
+4. n8n -> pestaña "Executions" del workflow "Archivo Automático de Correos
+   con Estrella" -> detalle nodo por nodo de cada ejecución (útil para que
+   el profesor revise el proceso interno, no solo el resultado final).
+
+
+NOTA
+-----
+Si un correo no tiene estrella al momento de la ejecución, simplemente no
+se procesa: el flujo no falla, solo no encuentra nada que archivar en esa
+pasada. El intervalo de 30 minutos se puede cambiar abriendo el nodo
+"Disparador Programado" y ajustando el valor.

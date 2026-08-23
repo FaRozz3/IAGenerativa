@@ -1,0 +1,71 @@
+CÓMO PROBAR EL FLUJO — Filtro Anti-Duplicados de Prospectos
+=============================================================
+
+Este flujo recibe respuestas del Google Form "Registro de Prospectos" y
+decide automáticamente si el correo es nuevo (agrega + agenda seguimiento)
+o si ya existe (solo actualiza la fecha de último contacto).
+
+Para verlo funcionar hace falta enviar el formulario DOS veces.
+
+
+DATOS QUE PIDE EL FORMULARIO
+-----------------------------
+- Correo electrónico   (obligatorio)
+- Nombre completo      (obligatorio)
+- Teléfono             (opcional)
+- Fuente               (opcional)
+
+
+PRUEBA 1 — Lead nuevo
+-----------------------
+Usa un correo que nunca se haya usado antes en este formulario.
+
+  Correo:    profesor.prueba1@example.com   (o cualquier correo no usado)
+  Nombre:    cualquier nombre
+  Teléfono:  cualquier número
+  Fuente:    cualquier texto
+
+Qué debe pasar:
+  - Se agrega una fila NUEVA en la hoja de cálculo "Prospectos".
+  - Se crea un evento en Google Calendar 48 horas después, con el título
+    "Seguimiento con [nombre]".
+
+
+PRUEBA 2 — Lead que ya existe (duplicado)
+--------------------------------------------
+Envía el formulario otra vez usando EL MISMO correo de la Prueba 1.
+
+  Correo:    profesor.prueba1@example.com   (el mismo correo de la Prueba 1)
+  Nombre:    puede repetirse o cambiar, no importa
+  Teléfono:  puede repetirse o cambiar, no importa
+  Fuente:    puede repetirse o cambiar, no importa
+
+Qué debe pasar:
+  - NO se agrega una fila nueva.
+  - Solo se actualiza la columna "Último Contacto" en la fila que ya
+    existía para ese correo.
+  - NO se crea un evento nuevo en Calendar.
+
+Esta es la prueba que demuestra que el filtro anti-duplicados funciona:
+mismo correo, no se duplica el registro.
+
+
+DÓNDE VER EL RESULTADO
+-------------------------
+1. Google Sheets — hoja "Prospectos"
+   Columnas: Email | Nombre | Telefono | Fuente | FechaRegistro | UltimoContacto
+
+2. Google Calendar
+   Evento "Seguimiento con [nombre]", programado 48 h después del registro.
+
+3. n8n — pestaña "Executions" del workflow
+   "Filtro Anti-Duplicados de Prospectos"
+   Ahí queda el historial de cada ejecución, con el detalle de qué hizo
+   cada nodo del flujo (útil para que el profesor revise el proceso
+   interno, no solo el resultado final).
+
+
+NOTA
+-----
+El link al Google Form para hacer estas dos pruebas hay que compartirlo
+aparte (no está incluido en este documento).

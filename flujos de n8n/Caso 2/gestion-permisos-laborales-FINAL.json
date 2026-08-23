@@ -1,0 +1,353 @@
+{
+  "name": "Gestion de Permisos Laborales",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "permiso-laboral",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "id": "de1bc313-8ee7-4e36-9233-3e660551e4f9",
+      "name": "Webhook - Nueva Solicitud",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "cad81f30-2c83-4786-adf6-c79fc0f8cad7",
+      "notes": "Recibe el POST del Apps Script vinculado al Google Form de Permisos. Protegido con Header Auth (x-n8n-secret).",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "r32G1jq5Sqh2zKlM",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Limpia y valida el payload crudo que llega desde el Webhook\n// (Google Apps Script del Form de Permisos -> n8n). Entrada: $input.first().json.body\nconst datos = $input.first().json.body;\n\nif (!datos.correo || !datos.nombre || !datos.fecha_inicio || !datos.fecha_fin) {\n  throw new Error('Faltan campos obligatorios: correo, nombre, fecha_inicio y/o fecha_fin');\n}\n\nconst correo = String(datos.correo).trim().toLowerCase();\nconst nombre = String(datos.nombre).trim();\nconst tipo = datos.tipo ? String(datos.tipo).trim() : 'Vacaciones';\nconst motivo = datos.motivo ? String(datos.motivo).trim() : '';\n\nconst fechaInicio = new Date(datos.fecha_inicio);\nconst fechaFin = new Date(datos.fecha_fin);\n\nif (isNaN(fechaInicio.getTime()) || isNaN(fechaFin.getTime())) {\n  throw new Error('fecha_inicio o fecha_fin no son fechas validas');\n}\nif (fechaFin < fechaInicio) {\n  throw new Error('fecha_fin no puede ser anterior a fecha_inicio');\n}\n\nconst msPorDia = 24 * 60 * 60 * 1000;\nconst dias = Math.round((fechaFin - fechaInicio) / msPorDia) + 1;\n\nconst toISODate = function (d) { return d.toISOString().slice(0, 10); };\n\nreturn {\n  correo,\n  nombre,\n  tipo,\n  motivo,\n  fechaInicioISO: toISODate(fechaInicio),\n  fechaFinISO: toISODate(fechaFin),\n  dias\n};\n"
+      },
+      "id": "13cede03-bd0a-4265-abe1-f634b9c12f67",
+      "name": "Normalizar Datos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Genera el codigo de verificacion (firma digital simulada), los textos\n// listos para Calendar/Docs/Gmail, y ajusta la fecha de fin para el evento\n// de todo el dia en Google Calendar (su \"end.date\" es EXCLUSIVO).\nconst datos = $input.first().json;\n\nconst finExclusivo = new Date(datos.fechaFinISO + 'T00:00:00Z');\nfinExclusivo.setUTCDate(finExclusivo.getUTCDate() + 1);\nconst fechaFinCalendar = finExclusivo.toISOString().slice(0, 10);\n\nconst marcaTiempo = Date.now().toString(36).toUpperCase();\nconst azar = Math.random().toString(36).slice(2, 8).toUpperCase();\nconst codigoVerificacion = `PL-${marcaTiempo}-${azar}`;\n\nconst fechaEmision = new Date().toISOString();\n\nconst comprobanteTexto =\n`COMPROBANTE DE SOLICITUD DE PERMISO LABORAL\n\nEmpleado: ${datos.nombre}\nCorreo: ${datos.correo}\nTipo de permiso: ${datos.tipo}\nPeriodo: ${datos.fechaInicioISO} al ${datos.fechaFinISO} (${datos.dias} dia(s))\nMotivo: ${datos.motivo || 'No especificado'}\n\nEste documento fue generado y validado automaticamente por el sistema de Gestion de Permisos Laborales.\nFecha de emision: ${fechaEmision}\nCodigo de verificacion: ${codigoVerificacion}\n\nFirma digital (simulada)\n-------------------------------\nSistema de Gestion de Permisos Laborales\nCodigo unico: ${codigoVerificacion}`;\n\nconst tituloDocumento = `Comprobante Permiso - ${datos.nombre} - ${datos.fechaInicioISO}`;\n\nconst cuerpoCorreo =\n`Hola ${datos.nombre},\n\nTu solicitud de permiso (${datos.tipo}) del ${datos.fechaInicioISO} al ${datos.fechaFinISO} quedo registrada y aprobada automaticamente.\n\nAdjunto encontraras el comprobante firmado digitalmente (codigo de verificacion ${codigoVerificacion}).\n\nSaludos,\nSistema de Gestion de Permisos Laborales`;\n\nreturn {\n  ...datos,\n  fechaFinCalendar,\n  codigoVerificacion,\n  fechaEmision,\n  comprobanteTexto,\n  eventoTitulo: `Fuera de oficina: ${datos.nombre} (${datos.tipo})`,\n  eventoDescripcion: datos.motivo || 'Permiso laboral aprobado automaticamente.',\n  tituloDocumento,\n  nombreArchivoPDF: `${tituloDocumento}.pdf`,\n  asuntoCorreo: `Comprobante de Permiso Laboral - ${datos.nombre}`,\n  cuerpoCorreo\n};\n"
+      },
+      "id": "4bacc4cf-b951-4582-bd7f-6119d99591bd",
+      "name": "Preparar Comprobante",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "event",
+        "operation": "create",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "farozz777@gmail.com",
+          "cachedResultName": "farozz777@gmail.com"
+        },
+        "start": "={{ $json.fechaInicioISO }}",
+        "end": "={{ $json.fechaFinCalendar }}",
+        "useDefaultReminders": true,
+        "additionalFields": {
+          "allday": "yes",
+          "description": "={{ $json.eventoDescripcion }}",
+          "showMeAs": "opaque",
+          "summary": "={{ $json.eventoTitulo }}"
+        }
+      },
+      "id": "74a531f1-d737-4b65-a2a4-acdd540e27d6",
+      "name": "Registrar Permiso en Calendar",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        672,
+        0
+      ],
+      "notes": "Evento de todo el dia (allday=yes). end.date es exclusivo, por eso se usa fechaFinCalendar (fechaFinISO + 1 dia).",
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "chq2vZuMGBZy6rtj",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "document",
+        "operation": "create",
+        "driveId": "myDrive",
+        "folderId": "root",
+        "title": "={{ $json.tituloDocumento }}"
+      },
+      "id": "f8c3d817-c114-47b2-a41e-0eebfd7e0f9a",
+      "name": "Crear Comprobante",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ],
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "7PVEOZFcNtMppLVk",
+          "name": "Google Docs account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "update",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.id }}"
+        },
+        "newUpdatedFileName": "={{ $('Preparar Comprobante').item.json.tituloDocumento }}"
+      },
+      "id": "7f349d66-1ae5-4246-b6c3-86a1038026be",
+      "name": "Renombrar Documento",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1008,
+        160
+      ],
+      "notes": "Fix: el nodo Google Docs > Create ignora el campo Title (bug conocido del nodo, crea el archivo como 'Untitled'). Este nodo le pone el nombre real via la API de Drive.",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "qpoZfKIN6PySlRvN",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "document",
+        "operation": "update",
+        "documentURL": "={{ $json.id }}",
+        "actionsUi": {
+          "actionFields": [
+            {
+              "object": "text",
+              "action": "insert",
+              "locationChoice": "endOfSegmentLocation",
+              "text": "={{ $('Preparar Comprobante').item.json.comprobanteTexto }}"
+            }
+          ]
+        }
+      },
+      "id": "6c42c749-b371-4f82-8429-8b9b158ccf63",
+      "name": "Escribir Contenido",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "7PVEOZFcNtMppLVk",
+          "name": "Google Docs account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Crear Comprobante').item.json.id }}"
+        },
+        "options": {
+          "binaryPropertyName": "data",
+          "googleFileConversion": {
+            "conversion": {
+              "docsToFormat": "application/pdf"
+            }
+          },
+          "fileName": "={{ $('Preparar Comprobante').item.json.nombreArchivoPDF }}"
+        }
+      },
+      "id": "2dc05df7-52f0-451d-b8bd-242b378a7e42",
+      "name": "Exportar a PDF",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1344,
+        0
+      ],
+      "notes": "Exporta el Google Doc como PDF antes de adjuntarlo al correo.",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "qpoZfKIN6PySlRvN",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Preparar Comprobante').item.json.correo }}",
+        "subject": "={{ $('Preparar Comprobante').item.json.asuntoCorreo }}",
+        "emailType": "text",
+        "message": "={{ $('Preparar Comprobante').item.json.cuerpoCorreo }}",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
+      },
+      "id": "6fc54378-ee32-4bfd-a8d0-34056e51695b",
+      "name": "Enviar Comprobante",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "kAFTEsaixJhWt4Nq",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Configuracion\n✅ Webhook protegido con Header Auth (x-n8n-secret).\n✅ Credenciales de Google Calendar, Docs, Drive y Gmail asignadas.\n✅ Fix aplicado: 'Renombrar Documento' corrige el bug de titulo del nodo Google Docs > Create.\n✅ Probado de punta a punta con una ejecucion real (Calendar + Docs + PDF + Gmail).\n\nPendiente: crear el Google Form de Permisos + Apps Script apuntando a /webhook/permiso-laboral.",
+        "height": 200,
+        "width": 480
+      },
+      "id": "4bb56e05-b39c-4a90-9125-3b710d974f4d",
+      "name": "Nota - Configuracion inicial",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -256
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook - Nueva Solicitud": {
+      "main": [
+        [
+          {
+            "node": "Normalizar Datos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar Datos": {
+      "main": [
+        [
+          {
+            "node": "Preparar Comprobante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Comprobante": {
+      "main": [
+        [
+          {
+            "node": "Registrar Permiso en Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar Permiso en Calendar": {
+      "main": [
+        [
+          {
+            "node": "Crear Comprobante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear Comprobante": {
+      "main": [
+        [
+          {
+            "node": "Renombrar Documento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Renombrar Documento": {
+      "main": [
+        [
+          {
+            "node": "Escribir Contenido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escribir Contenido": {
+      "main": [
+        [
+          {
+            "node": "Exportar a PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exportar a PDF": {
+      "main": [
+        [
+          {
+            "node": "Enviar Comprobante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "instanceId": "farozz777-n8n-cloud"
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

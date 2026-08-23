@@ -1,0 +1,94 @@
+CÓMO HACER FUNCIONAL EL FLUJO — Gestión de Permisos Laborales
+================================================================
+
+Este flujo recibe solicitudes de permiso/vacaciones desde un Google Form,
+registra el período en Google Calendar, genera un comprobante en Google
+Docs con un código de verificación (firma digital simulada), lo exporta
+a PDF y lo envía por Gmail al empleado.
+
+El archivo JSON exportado NO incluye contraseñas ni tokens (por seguridad,
+ningún export de n8n los lleva), así que hay que reconectar algunas cosas
+después de importarlo.
+
+
+PASO 1 — Importar el workflow
+--------------------------------
+En n8n: Overview -> botón "+" o "Import from File" -> selecciona el JSON.
+Se crea el workflow completo con sus 10 nodos, pero varios van a mostrar
+un aviso de "credencial faltante".
+
+
+PASO 2 — Crear las credenciales necesarias
+---------------------------------------------
+Ve a Credentials -> Add credential, y crea estas CINCO, una por una
+(todas via login con Google, excepto la primera):
+
+  1. Google Calendar OAuth2 API
+  2. Google Docs OAuth2 API
+  3. Google Drive OAuth2 API
+  4. Gmail OAuth2 API
+  5. Header Auth (protege la URL del Webhook)
+     - Name (nombre del header): x-n8n-secret
+     - Value: cualquier texto secreto que tú definas
+
+Después, abre cada nodo marcado con el aviso de credencial faltante y
+asígnale la credencial correspondiente:
+
+  - Webhook - Nueva Solicitud       -> Header Auth
+  - Registrar Permiso en Calendar   -> Google Calendar OAuth2 API
+  - Crear Comprobante               -> Google Docs OAuth2 API
+  - Escribir Contenido              -> Google Docs OAuth2 API
+  - Renombrar Documento             -> Google Drive OAuth2 API
+  - Exportar a PDF                  -> Google Drive OAuth2 API
+  - Enviar Comprobante              -> Gmail OAuth2 API
+
+
+PASO 3 — Cambiar el calendario de destino
+---------------------------------------------
+Abre el nodo "Registrar Permiso en Calendar" y en el campo "Calendar"
+reemplaza el correo que tiene puesto por el correo/calendario de la
+cuenta de Google que vas a usar. Si no se cambia, el evento se intentará
+crear en un calendario que no es tuyo y el nodo va a fallar.
+
+(No hace falta tocar nada más: los nodos de Google Docs usan carpeta
+"root" / "myDrive", que son genéricos y funcionan con cualquier cuenta.)
+
+
+PASO 4 — Datos que pide el formulario
+-----------------------------------------
+- Correo electrónico   (obligatorio)
+- Nombre completo      (obligatorio)
+- Fecha de inicio      (obligatorio, formato AAAA-MM-DD)
+- Fecha de fin         (obligatorio, formato AAAA-MM-DD)
+- Tipo de permiso      (opcional; si se deja vacío, se asume "Vacaciones")
+- Motivo               (opcional)
+
+
+PASO 5 — Probar el flujo
+-----------------------------
+Activa el workflow (toggle arriba a la derecha) y envía una solicitud de
+prueba, ya sea desde el Google Form conectado o ejecutando el workflow
+manualmente desde n8n con datos de prueba.
+
+Qué debe pasar:
+  - Se crea un evento de todo el día en Google Calendar, titulado
+    "Fuera de oficina: [nombre] ([tipo])", marcado como ocupado.
+  - Se genera un documento en Google Docs con el comprobante completo
+    y un código de verificación único (ej. PL-XXXXXXX-XXXXXX).
+  - Ese documento se exporta a PDF.
+  - Llega un correo al empleado con el PDF adjunto.
+
+
+DÓNDE VER EL RESULTADO
+-------------------------
+1. Google Calendar   -> evento "Fuera de oficina: [nombre]"
+2. Google Drive       -> documento "Comprobante Permiso - [nombre] - [fecha]"
+3. Bandeja de Gmail del empleado -> correo con el PDF adjunto
+4. n8n -> pestaña "Executions" del workflow -> detalle nodo por nodo de
+   cada ejecución
+
+
+NOTA
+-----
+El link al Google Form de Permisos hay que compartirlo aparte (no está
+incluido en este documento).

@@ -1,0 +1,318 @@
+{
+  "name": "Archivo Automatico de Correos con Estrella",
+  "nodes": [
+    {
+      "id": "631a7602-1370-413a-a0fa-9ca65c012161",
+      "name": "Disparador Programado",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a3557f1b-a6e6-41ea-af39-50e53764d8b8",
+      "name": "Buscar Correos con Estrella",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "getAll",
+        "returnAll": true,
+        "simple": true,
+        "filters": {
+          "labelIds": [
+            "STARRED"
+          ]
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "kAFTEsaixJhWt4Nq",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "532f746d-513c-43c4-850d-09f88a6d5e2b",
+      "name": "Obtener Contenido Completo",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "get",
+        "messageId": "={{ $json.id }}",
+        "simple": false
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "kAFTEsaixJhWt4Nq",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "357b632a-a258-48cf-9be4-d24748946940",
+      "name": "Preparar Archivo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const item = $input.item.json;\nconst asunto = item.subject || (item.headers && item.headers.subject) || '(sin asunto)';\nconst remitente = (item.from && (item.from.text || item.from.value && item.from.value[0] && item.from.value[0].address)) || (item.headers && item.headers.from) || '';\nconst fechaCorreo = item.date || (item.headers && item.headers.date) || '';\nconst messageId = item.id;\n\nconst ahora = new Date();\nconst fechaArchivado = ahora.toISOString();\n\nfunction limpiarNombre(s) {\n  return String(s).replace(/[\\\\\\/:*?\"<>|]/g, '_').slice(0, 80);\n}\n\nconst nombreArchivo = ahora.toISOString().slice(0, 10) + '_' + limpiarNombre(asunto || 'sin-asunto') + '_' + messageId + '.txt';\n\nconst cuerpo = item.text || item.textAsHtml || item.snippet || '(sin contenido)';\n\nconst contenidoTexto = 'Asunto: ' + asunto + '\\n' +\n  'De: ' + remitente + '\\n' +\n  'Fecha: ' + fechaCorreo + '\\n' +\n  'Message ID: ' + messageId + '\\n' +\n  '----------------------------------------\\n' +\n  cuerpo + '\\n';\n\nconst base64 = Buffer.from(contenidoTexto, 'utf-8').toString('base64');\n\nreturn {\n  json: {\n    messageId,\n    asunto,\n    remitente,\n    fechaCorreo,\n    fechaArchivado,\n    nombreArchivo\n  },\n  binary: {\n    data: {\n      data: base64,\n      mimeType: 'text/plain',\n      fileName: nombreArchivo\n    }\n  }\n};"
+      }
+    },
+    {
+      "id": "9a28fb78-9734-41d6-a735-8c62ba15f3d8",
+      "name": "Subir a Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "inputDataFieldName": "data",
+        "name": "={{ $json.nombreArchivo }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive",
+          "cachedResultName": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1t_L9LtUGNfzoRhiSonEh3ty_VayrJ1C_"
+        }
+      },
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "qpoZfKIN6PySlRvN",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "id": "50a3c513-39a1-4cfb-ae9c-39a2bc2ce9e0",
+      "name": "Actualizar Indice",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Piba5RENR-YX80Fx8ekg2DNJaVAoq7kmXfNZhgFl5h4"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Indice"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "FechaArchivado": "={{ $('Preparar Archivo').item.json.fechaArchivado }}",
+            "Remitente": "={{ $('Preparar Archivo').item.json.remitente }}",
+            "Asunto": "={{ $('Preparar Archivo').item.json.asunto }}",
+            "FechaCorreo": "={{ $('Preparar Archivo').item.json.fechaCorreo }}",
+            "NombreArchivo": "={{ $('Preparar Archivo').item.json.nombreArchivo }}",
+            "LinkDrive": "={{ $json.webViewLink }}"
+          },
+          "schema": [
+            {
+              "id": "FechaArchivado",
+              "displayName": "FechaArchivado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Remitente",
+              "displayName": "Remitente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Asunto",
+              "displayName": "Asunto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "FechaCorreo",
+              "displayName": "FechaCorreo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "NombreArchivo",
+              "displayName": "NombreArchivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "LinkDrive",
+              "displayName": "LinkDrive",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "8hzRLoPRoFjmfmfv",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "48ec3e67-8eba-4be7-982d-d658da108a29",
+      "name": "Quitar Estrella",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "removeLabels",
+        "messageId": "={{ $('Preparar Archivo').item.json.messageId }}",
+        "labelIds": [
+          "STARRED"
+        ]
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "kAFTEsaixJhWt4Nq",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Disparador Programado": {
+      "main": [
+        [
+          {
+            "node": "Buscar Correos con Estrella",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Correos con Estrella": {
+      "main": [
+        [
+          {
+            "node": "Obtener Contenido Completo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obtener Contenido Completo": {
+      "main": [
+        [
+          {
+            "node": "Preparar Archivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Archivo": {
+      "main": [
+        [
+          {
+            "node": "Subir a Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Subir a Drive": {
+      "main": [
+        [
+          {
+            "node": "Actualizar Indice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar Indice": {
+      "main": [
+        [
+          {
+            "node": "Quitar Estrella",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
